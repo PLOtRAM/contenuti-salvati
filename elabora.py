@@ -77,14 +77,11 @@ def chiedi_claude(testo, categorie):
     return json.loads(r.stdout)["structured_output"]["voci"]
 
 
-def chiedi(contenuto, categorie):
-    if MODELLO.startswith("claude:"):
-        return chiedi_claude(contenuto, categorie)
+def openrouter(sistema, contenuto, schema_risposta):
     corpo = {"models": [MODELLO, RISERVA], "temperature": 0, "usage": {"include": True},
-             "messages": [{"role": "system", "content": istruzioni(categorie)},
-                          {"role": "user", "content": contenuto}],
+             "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": contenuto}],
              "response_format": {"type": "json_schema",
-                                 "json_schema": {"name": "catalogo", "strict": True, "schema": schema(categorie)}}}
+                                 "json_schema": {"name": "risposta", "strict": True, "schema": schema_risposta}}}
     richiesta = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions", json.dumps(corpo).encode(),
         {"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"].strip(), "Content-Type": "application/json"})
@@ -97,8 +94,15 @@ def chiedi(contenuto, categorie):
             if attesa is None or e.code not in (429, 500, 502, 503):
                 raise
             time.sleep(attesa)
-    spesa["dollari"] += (risposta.get("usage") or {}).get("cost") or 0
+    with blocco:
+        spesa["dollari"] += (risposta.get("usage") or {}).get("cost") or 0
     return json.loads(risposta["choices"][0]["message"]["content"])["voci"]
+
+
+def chiedi(contenuto, categorie):
+    if MODELLO.startswith("claude:"):
+        return chiedi_claude(contenuto, categorie)
+    return openrouter(istruzioni(categorie), contenuto, schema(categorie))
 
 
 def applica(voce, esito, categorie, fonte):
@@ -230,9 +234,10 @@ def mostra(voce, categorie, url):
     voce["stato"] = "ok"
 
 
-def guarda_video(voce, categorie):
+def url_video(voce):
+    """Il video da passare a Gemini: il link per YouTube, i dati per gli altri."""
     if voce["piattaforma"] == "youtube":  # Gemini apre i link di YouTube: niente download
-        return mostra(voce, categorie, voce["url"])
+        return voce["url"]
     with tempfile.TemporaryDirectory() as cartella:
         esegui(YTDLP + ["-f", "b[height<=480]/b", "--max-filesize", "100M", "--match-filter", "duration<?600",
                         "-o", f"{cartella}/v.%(ext)s", voce["url"]], 600)
@@ -243,7 +248,11 @@ def guarda_video(voce, categorie):
             piccolo = Path(cartella) / "piccolo.mp4"
             esegui(["ffmpeg", "-y", "-i", str(file), "-vf", "scale=-2:360,fps=10", "-b:a", "48k", str(piccolo)], 900)
             file = piccolo
-        mostra(voce, categorie, "data:video/mp4;base64," + base64.b64encode(file.read_bytes()).decode())
+        return "data:video/mp4;base64," + base64.b64encode(file.read_bytes()).decode()
+
+
+def guarda_video(voce, categorie):
+    mostra(voce, categorie, url_video(voce))
 
 
 def fallita(voce, errore):
@@ -278,6 +287,28 @@ def resta_lavoro(voci):
     return any(da_fare(voci, "nuovo", 1) or da_fare(voci, "da-guardare", 1)) or any(map(serve_trascrizione, voci))
 
 
+def carica(dati):
+    voci = json.loads((dati / "salvati.json").read_text(encoding="utf-8"))
+    file = dati / "trascrizioni.json"
+    parlati = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    for v in voci:
+        if v["id"] in parlati:
+            v["parlato"] = parlati[v["id"]]
+    return voci
+
+
+def scrivi(file, contenuto):
+    provvisorio = file.with_suffix(".tmp")
+    provvisorio.write_text(json.dumps(contenuto, ensure_ascii=False, indent=1), encoding="utf-8")
+    provvisorio.replace(file)
+
+
+def salva_tutto(dati, voci):
+    with blocco:
+        scrivi(dati / "trascrizioni.json", {v["id"]: v["parlato"] for v in voci if v.get("parlato")})
+        scrivi(dati / "salvati.json", [{k: x for k, x in v.items() if k != "parlato"} for v in voci])
+
+
 def aggiungi_dalla_coda(voci):
     """Ogni issue aperta è un link mandato dal telefono. Restituisce i numeri da chiudere."""
     elenco = json.loads(esegui(["gh", "issue", "list", "--state", "open", "--limit", "200",
@@ -306,15 +337,11 @@ def main():
         p.add_argument("--" + nome, type=int, default=0)
     a = p.parse_args()
 
-    archivio = a.dati / "salvati.json"
-    voci = json.loads(archivio.read_text(encoding="utf-8"))
+    voci = carica(a.dati)
     categorie = json.loads((a.dati / "categorie.json").read_text(encoding="utf-8"))
 
     def salva():
-        provvisorio = archivio.with_suffix(".tmp")
-        with blocco:
-            provvisorio.write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
-            provvisorio.replace(archivio)
+        salva_tutto(a.dati, voci)
 
     if a.coda:
         chiudere = aggiungi_dalla_coda(voci)
@@ -370,7 +397,8 @@ def main():
         time.sleep(1)
     salva()
 
-    for v in da_fare(voci, "da-guardare", a.video):
+    senza_trascrizione = [v for v in da_fare(voci, "da-guardare", len(voci)) if not serve_trascrizione(v)]
+    for v in senza_trascrizione[:a.video]:
         try:
             guarda_video(v, categorie)
         except Exception as e:

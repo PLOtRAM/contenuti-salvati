@@ -17,3 +17,12 @@ assert serve_trascrizione(nuovo("a", "tiktok", "u", stato="da-guardare"))
 assert not serve_trascrizione(nuovo("a", "instagram", "u", stato="da-guardare"))
 assert not serve_trascrizione(nuovo("a", "tiktok", "u", stato="ok", categoria="Libri"))
 print("ok")
+
+from raccolta import da_completare, inventati, registra
+
+v = nuovo("a", "tiktok", "u", didascalia="3 serie da 12 squat")
+registra(v, {"tipo": "esercizio", "titolo": "Gambe", "punti": ["Squat: 3 serie da 12", "Affondi: 45 secondi"], "nomi": [], "manca": "nel video"}, "didascalia")
+assert inventati(v) == ["45"] and da_completare(v)
+registra(v, {"tipo": "nessuno", "titolo": "", "punti": ["x"], "nomi": [], "manca": "nel video"}, "didascalia")
+assert v["cose"]["punti"] == [] and not da_completare(v)
+print("ok raccolta")
