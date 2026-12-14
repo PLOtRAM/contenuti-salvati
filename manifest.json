@@ -1,0 +1,9 @@
+{
+  "name": "Salvati",
+  "short_name": "Salvati",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#eef2f4",
+  "theme_color": "#1d5b72",
+  "icons": [{"src": "icona.png", "sizes": "512x512", "type": "image/png"}]
+}

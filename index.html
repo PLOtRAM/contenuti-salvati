@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data:">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#eef2f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10181f" media="(prefers-color-scheme: dark)">
+<title>Salvati</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icona.png">
+<style>
+:root{--fondo:#eef2f4;--riga:#fff;--testo:#16232e;--tenue:#526473;--petrolio:#1d5b72;--barra:#cddfe6;--azione:#8a4b00;--filo:#d8e0e5}
+@media (prefers-color-scheme:dark){:root{--fondo:#10181f;--riga:#18242d;--testo:#e7eef2;--tenue:#9db0bd;--petrolio:#7cc3da;--barra:#23404d;--azione:#f0b466;--filo:#263641}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--fondo);color:var(--testo);font:16px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.pagina{max-width:1080px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:20px}
+h1{font:600 2rem/1.1 ui-serif,"New York",Georgia,serif}
+#stato{color:var(--tenue);margin-top:4px}
+input,select,button{font:inherit;color:inherit}
+input,select{background:var(--riga);border:1px solid var(--filo);border-radius:10px;padding:11px 12px;width:100%;min-width:0}
+button{cursor:pointer;background:none;border:0;text-align:left}
+:focus-visible{outline:3px solid var(--petrolio);outline-offset:2px}
+.primario{background:var(--petrolio);color:var(--fondo);border-radius:10px;padding:11px 16px;text-align:center;white-space:nowrap}
+.fila{display:flex;gap:8px}
+#cerca{font-size:1.15rem;padding:14px}
+summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
+#categorie{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#categorie button{display:flex;justify-content:space-between;gap:8px;padding:8px;border-radius:6px;background:linear-gradient(90deg,var(--barra) var(--quota),transparent var(--quota));font-size:.9rem}
+#categorie button[aria-pressed=true]{background:var(--petrolio);color:var(--fondo)}
+#categorie span:last-child{font-variant-numeric:tabular-nums}
+#lista{list-style:none;display:grid;gap:2px}
+#lista li{background:var(--riga);padding:14px}
+#lista li:first-child{border-radius:12px 12px 0 0}
+#lista li:last-child{border-radius:0 0 12px 12px}
+#lista a{color:inherit;text-decoration:none;display:block;overflow-wrap:anywhere}
+#lista a:hover{color:var(--petrolio)}
+.dati{color:var(--tenue);font-size:.85rem;margin-top:4px;display:flex;flex-wrap:wrap;gap:0 14px}
+.avviso{color:var(--azione);font-weight:600}
+#vuoto,#messaggio{color:var(--tenue)}
+#altri{display:block;margin:16px auto 0;color:var(--petrolio);padding:10px}
+.impostazioni{display:grid;gap:8px}
+[hidden]{display:none!important}
+@media (min-width:820px){
+ .pagina{grid-template-columns:280px minmax(0,1fr);align-items:start;column-gap:32px}
+ header,.cima{grid-column:1/-1}
+ #categorie{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="pagina">
+ <header>
+  <h1>Salvati</h1>
+  <p id="stato" role="status">Carico i dati</p>
+ </header>
+
+ <div class="cima impostazioni">
+  <input id="cerca" type="search" placeholder="Cerca: ricetta, esercizio spalle, libro…" aria-label="Cerca nei salvati">
+  <div class="fila">
+   <select id="social" aria-label="Social"><option value="">Tutti i social</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option></select>
+   <select id="azione" aria-label="Azione richiesta"><option value="">Qualsiasi azione</option><option value="commentare">Da commentare</option><option value="link in bio">Link in bio</option></select>
+  </div>
+  <form id="aggiungi" class="fila">
+   <input id="link" type="url" placeholder="Incolla un link da salvare" aria-label="Link da salvare" required>
+   <button class="primario">Salva</button>
+  </form>
+  <p id="messaggio" role="status" hidden></p>
+  <details id="collega">
+   <summary>Collega i tuoi dati</summary>
+   <form id="chiave" class="fila">
+    <input id="token" type="password" placeholder="Token di GitHub" aria-label="Token di GitHub" autocomplete="off" required>
+    <button class="primario">Collega</button>
+   </form>
+  </details>
+ </div>
+
+ <aside>
+  <details id="cassetto" open>
+   <summary>Categorie</summary>
+   <div id="categorie"></div>
+  </details>
+ </aside>
+
+ <main>
+  <ul id="lista"></ul>
+  <p id="vuoto" hidden>Nessun salvato con questi filtri. Togli una parola dalla ricerca o scegli «Tutte».</p>
+  <button id="altri" hidden>Mostra altri</button>
+ </main>
+</div>
+
+<script>
+const REPO = 'PLOtRAM/contenuti-salvati-dati';
+const $ = id => document.getElementById(id);
+const PASSO = 60, ATTESA = 'In attesa';
+let voci = [], scelta = '', quante = PASSO;
+let token = localStorage.getItem('tokenSalvati');
+
+const gh = (percorso, opzioni = {}) => fetch(`https://api.github.com/repos/${REPO}/${percorso}`, {
+  cache: 'no-store', ...opzioni,
+  headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.raw+json', ...opzioni.headers }
+});
+
+const categoriaDi = v => v.categoria || ATTESA;
+
+async function carica() {
+  try {
+    const r = token ? await gh('contents/salvati.json') : await fetch('salvati.json');
+    if (!r.ok) throw new Error(r.status);
+    voci = (await r.json()).map(v => ({ ...v, testo: [v.riassunto, v.didascalia, v.autore, v.categoria, ...(v.raccolte || [])].join(' ').toLowerCase() }));
+    disegna();
+  } catch (e) {
+    $('stato').textContent = token ? `Non leggo i dati (errore ${e.message}). Controlla il token.` : 'Collega i tuoi dati per vedere i salvati.';
+    $('collega').open = true;
+  }
+}
+
+function filtrate(conCategoria) {
+  const parole = $('cerca').value.toLowerCase().split(/\s+/).filter(Boolean);
+  return voci.filter(v => (!$('social').value || v.piattaforma === $('social').value)
+    && (!$('azione').value || v.azione === $('azione').value)
+    && (!conCategoria || !scelta || categoriaDi(v) === scelta)
+    && parole.every(p => v.testo.includes(p)));
+}
+
+function el(nome, testo, classe) {
+  const e = document.createElement(nome);
+  if (testo) e.textContent = testo;
+  if (classe) e.className = classe;
+  return e;
+}
+
+function disegna() {
+  const letti = voci.filter(v => v.categoria).length;
+  $('stato').textContent = `${voci.length} salvati, ${letti} con categoria, ${voci.length - letti} in attesa`;
+
+  const conta = {};
+  for (const v of filtrate(false)) conta[categoriaDi(v)] = (conta[categoriaDi(v)] || 0) + 1;
+  const voceMenu = Object.entries(conta).sort((a, b) => (a[0] === ATTESA) - (b[0] === ATTESA) || b[1] - a[1]);
+  const massimo = Math.max(1, ...voceMenu.filter(x => x[0] !== ATTESA).map(x => x[1]));
+  const totale = voceMenu.reduce((s, x) => s + x[1], 0);
+  $('categorie').replaceChildren(...[['', totale], ...voceMenu].map(([nome, n]) => {
+    const b = el('button');
+    b.type = 'button';
+    b.style.setProperty('--quota', nome && nome !== ATTESA ? (n / massimo * 100) + '%' : '0%');
+    b.setAttribute('aria-pressed', nome === scelta);
+    b.append(el('span', nome || 'Tutte'), el('span', n));
+    b.onclick = () => { scelta = nome; quante = PASSO; disegna(); };
+    return b;
+  }));
+
+  const elenco = filtrate(true);
+  $('lista').replaceChildren(...elenco.slice(0, quante).map(v => {
+    const li = el('li'), a = el('a', v.riassunto || v.didascalia?.slice(0, 160) || v.url);
+    if (v.url.startsWith('https://')) a.href = v.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    const dati = el('div', '', 'dati');
+    if (v.azione) dati.append(el('span', v.azione === 'commentare' ? 'Devi commentare per avere il contenuto' : 'Il contenuto è nel link in bio', 'avviso'));
+    for (const t of [v.piattaforma, v.autore, v.data, (v.raccolte || []).join(', ')]) if (t) dati.append(el('span', t));
+    li.append(a, dati);
+    return li;
+  }));
+  $('vuoto').hidden = elenco.length > 0 || !voci.length;
+  $('altri').hidden = elenco.length <= quante;
+}
+
+function avvisa(testo) { $('messaggio').textContent = testo; $('messaggio').hidden = false; }
+
+for (const id of ['cerca', 'social', 'azione']) $(id).addEventListener('input', () => { quante = PASSO; disegna(); });
+$('altri').onclick = () => { quante += PASSO; disegna(); };
+$('chiave').onsubmit = e => {
+  e.preventDefault();
+  token = $('token').value.trim();
+  localStorage.setItem('tokenSalvati', token);
+  $('token').value = '';
+  $('collega').open = false;
+  carica();
+};
+$('aggiungi').onsubmit = async e => {
+  e.preventDefault();
+  if (!token) return avvisa('Prima collega i tuoi dati, qui sotto.');
+  const r = await gh('issues', { method: 'POST', body: JSON.stringify({ title: $('link').value.trim() }) }).catch(() => null);
+  if (!r?.ok) return avvisa('Non salvato. Controlla la connessione e i permessi del token.');
+  $('link').value = '';
+  avvisa('Salvato. Compare nell\'elenco tra qualche minuto.');
+};
+if (matchMedia('(max-width: 819px)').matches) $('cassetto').open = false;
+carica();
+</script>
+</body>
+</html>
