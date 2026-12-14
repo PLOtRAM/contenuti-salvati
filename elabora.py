@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -47,6 +48,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["voci"],
                                               "chiaro": {"type": "boolean"}}}}}}
 
 spesa = {"dollari": 0.0}
+blocco = threading.Lock()  # i lotti girano in parallelo: nessuno scrive mentre si salva
 
 
 def schema(categorie):
@@ -156,6 +158,11 @@ def leggi_testo(voce):
 def classifica(voci, categorie):
     testo = "\n\n".join(f"### post {i}\n{testo_di(v)}" for i, v in enumerate(voci))
     esiti = {e["n"]: e for e in chiedi(testo, categorie)}
+    with blocco:
+        registra(voci, esiti, categorie)
+
+
+def registra(voci, esiti, categorie):
     for i, v in enumerate(voci):
         if i not in esiti:
             continue
@@ -244,8 +251,9 @@ def main():
 
     def salva():
         provvisorio = archivio.with_suffix(".tmp")
-        provvisorio.write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
-        provvisorio.replace(archivio)
+        with blocco:
+            provvisorio.write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
+            provvisorio.replace(archivio)
 
     if a.coda:
         chiudere = aggiungi_dalla_coda(voci)
