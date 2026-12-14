@@ -28,6 +28,7 @@ button{cursor:pointer;background:none;border:0;text-align:left}
 summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
 #categorie{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 #categorie button{display:flex;justify-content:space-between;gap:8px;padding:8px;border-radius:6px;background:linear-gradient(90deg,var(--barra) var(--quota),transparent var(--quota));font-size:.9rem}
+#categorie button.sotto{padding-left:22px;color:var(--tenue)}
 #categorie button[aria-pressed=true]{background:var(--petrolio);color:var(--fondo)}
 #categorie span:last-child{font-variant-numeric:tabular-nums}
 #lista{list-style:none;display:grid;gap:2px}
@@ -94,7 +95,7 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
 const REPO = 'PLOtRAM/contenuti-salvati-dati';
 const $ = id => document.getElementById(id);
 const PASSO = 60, ATTESA = 'In attesa', PERSI = 'Non disponibili';
-let voci = [], scelta = '', quante = PASSO;
+let voci = [], scelta = '', sottoScelta = '', quante = PASSO;
 let token = localStorage.getItem('tokenSalvati');
 
 const gh = (percorso, opzioni = {}) => fetch(`https://api.github.com/repos/${REPO}/${percorso}`, {
@@ -108,7 +109,7 @@ async function carica() {
   try {
     const r = token ? await gh('contents/salvati.json') : await fetch('salvati.json');
     if (!r.ok) throw new Error(r.status);
-    voci = (await r.json()).map(v => ({ ...v, testo: [v.riassunto, v.didascalia, v.autore, v.categoria, ...(v.raccolte || [])].join(' ').toLowerCase() }));
+    voci = (await r.json()).map(v => ({ ...v, testo: [v.riassunto, v.didascalia, v.autore, v.categoria, v.sotto, v.parole, ...(v.raccolte || [])].join(' ').toLowerCase() }));
     disegna();
   } catch (e) {
     $('stato').textContent = token ? `Non leggo i dati (errore ${e.message}). Controlla il token.` : 'Collega i tuoi dati per vedere i salvati.';
@@ -120,7 +121,7 @@ function filtrate(conCategoria) {
   const parole = $('cerca').value.toLowerCase().split(/\s+/).filter(Boolean);
   return voci.filter(v => (!$('social').value || v.piattaforma === $('social').value)
     && (!$('azione').value || v.azione === $('azione').value)
-    && (!conCategoria || !scelta || categoriaDi(v) === scelta)
+    && (!conCategoria || !scelta || (categoriaDi(v) === scelta && (!sottoScelta || v.sotto === sottoScelta)))
     && parole.every(p => v.testo.includes(p)));
 }
 
@@ -141,14 +142,24 @@ function disegna() {
   const voceMenu = Object.entries(conta).sort((a, b) => (a[0] === ATTESA) - (b[0] === ATTESA) || b[1] - a[1]);
   const massimo = Math.max(1, ...voceMenu.filter(x => x[0] !== ATTESA).map(x => x[1]));
   const totale = voceMenu.reduce((s, x) => s + x[1], 0);
-  $('categorie').replaceChildren(...[['', totale], ...voceMenu].map(([nome, n]) => {
-    const b = el('button');
+  const bottone = (etichetta, n, quota, premuto, scegli, classe) => {
+    const b = el('button', '', classe);
     b.type = 'button';
-    b.style.setProperty('--quota', nome && nome !== ATTESA ? (n / massimo * 100) + '%' : '0%');
-    b.setAttribute('aria-pressed', nome === scelta);
-    b.append(el('span', nome || 'Tutte'), el('span', n));
-    b.onclick = () => { scelta = nome; quante = PASSO; disegna(); };
+    b.style.setProperty('--quota', quota);
+    b.setAttribute('aria-pressed', premuto);
+    b.append(el('span', etichetta), el('span', n));
+    b.onclick = () => { scegli(); quante = PASSO; disegna(); };
     return b;
+  };
+  $('categorie').replaceChildren(...[['', totale], ...voceMenu].flatMap(([nome, n]) => {
+    const riga = bottone(nome || 'Tutte', n, nome && nome !== ATTESA ? (n / massimo * 100) + '%' : '0%',
+      nome === scelta && !sottoScelta, () => { scelta = nome; sottoScelta = ''; });
+    if (!nome || nome !== scelta) return [riga];
+    // sotto la categoria scelta compaiono le sue sottocategorie
+    const sotto = {};
+    for (const v of filtrate(false)) if (categoriaDi(v) === nome && v.sotto) sotto[v.sotto] = (sotto[v.sotto] || 0) + 1;
+    return [riga, ...Object.entries(sotto).sort((a, b) => b[1] - a[1]).map(([s, m]) =>
+      bottone(s, m, '0%', s === sottoScelta, () => { sottoScelta = s === sottoScelta ? '' : s; }, 'sotto'))];
   }));
 
   const elenco = filtrate(true);
@@ -159,7 +170,7 @@ function disegna() {
     a.rel = 'noopener noreferrer';
     const dati = el('div', '', 'dati');
     if (v.azione) dati.append(el('span', v.azione === 'commentare' ? 'Devi commentare per avere il contenuto' : 'Il contenuto è nel link in bio', 'avviso'));
-    for (const t of [v.piattaforma, v.autore, v.data, (v.raccolte || []).join(', ')]) if (t) dati.append(el('span', t));
+    for (const t of [v.sotto, v.piattaforma, v.autore, v.data, (v.raccolte || []).join(', ')]) if (t) dati.append(el('span', t));
     li.append(a, dati);
     return li;
   }));
