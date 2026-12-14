@@ -93,7 +93,7 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
 <script>
 const REPO = 'PLOtRAM/contenuti-salvati-dati';
 const $ = id => document.getElementById(id);
-const PASSO = 60, ATTESA = 'In attesa';
+const PASSO = 60, ATTESA = 'In attesa', PERSI = 'Non disponibili';
 let voci = [], scelta = '', quante = PASSO;
 let token = localStorage.getItem('tokenSalvati');
 
@@ -102,7 +102,7 @@ const gh = (percorso, opzioni = {}) => fetch(`https://api.github.com/repos/${REP
   headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.raw+json', ...opzioni.headers }
 });
 
-const categoriaDi = v => v.categoria || ATTESA;
+const categoriaDi = v => v.categoria || (v.stato === 'non-disponibile' ? PERSI : ATTESA);
 
 async function carica() {
   try {
@@ -133,7 +133,8 @@ function el(nome, testo, classe) {
 
 function disegna() {
   const letti = voci.filter(v => v.categoria).length;
-  $('stato').textContent = `${voci.length} salvati, ${letti} con categoria, ${voci.length - letti} in attesa`;
+  const persi = voci.filter(v => categoriaDi(v) === PERSI).length;
+  $('stato').textContent = `${voci.length} salvati, ${letti} con categoria, ${voci.length - letti - persi} in attesa` + (persi ? `, ${persi} non disponibili` : '');
 
   const conta = {};
   for (const v of filtrate(false)) conta[categoriaDi(v)] = (conta[categoriaDi(v)] || 0) + 1;

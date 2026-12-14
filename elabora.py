@@ -148,11 +148,24 @@ def guarda_video(voce, categorie):
 def fallita(voce, errore):
     voce["errore"] = str(errore)[:200]
     voce["tentativi"] = voce.get("tentativi", 0) + 1
+    # senza testo e dopo tre prove non arriverà mai una categoria: lo dico invece di lasciarlo in attesa
+    if voce["tentativi"] >= MAX_TENTATIVI and voce["stato"] == "nuovo":
+        voce["stato"] = "non-disponibile"
 
 
 def da_fare(voci, stato, quante):
     scelte = [v for v in voci if v["stato"] == stato and v.get("tentativi", 0) < MAX_TENTATIVI]
     return sorted(scelte, key=lambda v: v.get("tentativi", 0))[:quante]
+
+
+def risolvi(breve):
+    """Il link breve di TikTok cambia a ogni condivisione: serve l'id vero per non fare doppioni."""
+    try:
+        with urllib.request.urlopen(breve[2], timeout=30) as r:
+            pieno = riconosci(urllib.parse.unquote(r.url))
+    except OSError:
+        return breve
+    return pieno or breve
 
 
 def aggiungi_dalla_coda(voci):
@@ -164,6 +177,8 @@ def aggiungi_dalla_coda(voci):
     for issue in elenco:
         testo = f"{issue['title']}\n{issue.get('body') or ''}"
         trovato = riconosci(testo)
+        if trovato and "vm.tiktok.com" in trovato[2]:
+            trovato = risolvi(trovato)
         if not trovato:
             continue
         chiudere.append(issue["number"])
