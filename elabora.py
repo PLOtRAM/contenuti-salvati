@@ -217,6 +217,15 @@ def risolvi(breve):
     return pieno or breve
 
 
+def avanzamento(voci):
+    """Cambia solo se il giro ha fatto qualcosa: ferma la catena quando non c'è più niente da fare."""
+    return [(v["stato"], v.get("tentativi", 0), "letto" in v, "categoria" in v) for v in voci]
+
+
+def resta_lavoro(voci):
+    return any(da_fare(voci, "nuovo", 1) or da_fare(voci, "da-guardare", 1))
+
+
 def aggiungi_dalla_coda(voci):
     """Ogni issue aperta è un link mandato dal telefono. Restituisce i numeri da chiudere."""
     elenco = json.loads(esegui(["gh", "issue", "list", "--state", "open", "--limit", "200",
@@ -265,6 +274,7 @@ def main():
         print("manca OPENROUTER_API_KEY: leggo il testo ma non categorizzo")
         a.classifica = a.video = 0
 
+    prima = avanzamento(voci)
     errori_di_fila = 0
     senza_testo = [v for v in da_fare(voci, "nuovo", len(voci)) if not v.get("didascalia") and "letto" not in v]
     for n, v in enumerate(senza_testo[:a.testo], 1):
@@ -306,6 +316,11 @@ def main():
         except Exception as e:
             fallita(v, e)
         salva()
+
+    continua = a.dati / "continua"
+    continua.unlink(missing_ok=True)
+    if resta_lavoro(voci) and avanzamento(voci) != prima:
+        continua.touch()
 
     stati = {}
     for v in voci:
