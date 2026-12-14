@@ -50,7 +50,7 @@ def chiedi(contenuto, categorie):
                                  "json_schema": {"name": "catalogo", "strict": True, "schema": SCHEMA}}}
     richiesta = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions", json.dumps(corpo).encode(),
-        {"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"], "Content-Type": "application/json"})
+        {"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"].strip(), "Content-Type": "application/json"})
     for attesa in (10, 30, 60, None):
         try:
             with urllib.request.urlopen(richiesta, timeout=300) as r:
