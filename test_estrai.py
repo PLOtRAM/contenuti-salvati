@@ -1,0 +1,13 @@
+from estrai import nuovo, riconosci, ripara, unisci
+
+assert riconosci("https://www.instagram.com/reel/AAAAAAAAAAA/?igsh=abc")[:2] == ("ig:AAAAAAAAAAA", "instagram")
+assert riconosci("https://www.instagram.com/pippo/p/BBBBBBBBBBB")[2] == "https://www.instagram.com/p/BBBBBBBBBBB/"
+assert riconosci("https://www.tiktokv.com/share/video/7000000000000000001/")[0] == "tt:7000000000000000001"
+assert riconosci("guarda https://vm.tiktok.com/ZNabc123/ !")[0] == "tt:ZNabc123"
+assert riconosci("https://youtu.be/CCCCCCCCCCC?si=x")[0] == "yt:CCCCCCCCCCC"
+assert riconosci("https://www.youtube.com/shorts/CCCCCCCCCCC")[0] == "yt:CCCCCCCCCCC"
+assert riconosci("nessun link") is None
+assert ripara("perchÃ©") == "perché"
+vecchia = nuovo("a", "tiktok", "u", "2026-01-01", stato="ok")
+assert unisci([vecchia], {"a": nuovo("a", "tiktok", "u", "2026-01-01")})[0]["stato"] == "ok"
+print("ok")
