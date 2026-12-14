@@ -288,7 +288,7 @@ def main():
         if n % 25 == 0:
             salva()
             print(f"testo {n}", flush=True)
-        if errori_di_fila >= 40:  # il server è bloccato: inutile insistere
+        if errori_di_fila >= 150:  # il server è bloccato: inutile insistere
             print("troppi errori di fila, mi fermo")
             break
         time.sleep(1)
