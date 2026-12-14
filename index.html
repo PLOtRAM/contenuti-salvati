@@ -32,9 +32,9 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
 #categorie button[aria-pressed=true]{background:var(--petrolio);color:var(--fondo)}
 #categorie span:last-child{font-variant-numeric:tabular-nums}
 #lista{list-style:none;display:grid;gap:2px}
-#lista li{background:var(--riga);padding:14px}
-#lista li:first-child{border-radius:12px 12px 0 0}
-#lista li:last-child{border-radius:0 0 12px 12px}
+#lista>li{background:var(--riga);padding:14px}
+#lista>li:first-child{border-radius:12px 12px 0 0}
+#lista>li:last-child{border-radius:0 0 12px 12px}
 #lista a{color:inherit;text-decoration:none;display:block;overflow-wrap:anywhere}
 #lista a:hover{color:var(--petrolio)}
 .dati{color:var(--tenue);font-size:.85rem;margin-top:4px;display:flex;flex-wrap:wrap;gap:0 14px}
@@ -42,6 +42,13 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
 #vuoto,#messaggio{color:var(--tenue)}
 #altri{display:block;margin:16px auto 0;color:var(--petrolio);padding:10px}
 .impostazioni{display:grid;gap:8px}
+.viste{background:var(--filo);padding:3px;border-radius:12px;gap:3px}
+.viste button{flex:1;text-align:center;padding:9px;border-radius:9px}
+.viste button[aria-pressed=true]{background:var(--riga);color:var(--petrolio);font-weight:600}
+h2{font:600 1.1rem/1.3 ui-serif,"New York",Georgia,serif}
+.punti{margin:8px 0 6px 18px;display:grid;gap:5px;overflow-wrap:anywhere;max-width:70ch}
+#lista a.apri{display:inline;color:var(--petrolio)}
+#citati{margin-bottom:8px}
 [hidden]{display:none!important}
 @media (min-width:820px){
  .pagina{grid-template-columns:280px minmax(0,1fr);align-items:start;column-gap:32px}
@@ -58,9 +65,14 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
  </header>
 
  <div class="cima impostazioni">
+  <div class="fila viste" role="group" aria-label="Vista">
+   <button type="button" id="vistaRaccolta" aria-pressed="true">Raccolta</button>
+   <button type="button" id="vistaSalvati" aria-pressed="false">Tutti i salvati</button>
+  </div>
   <input id="cerca" type="search" placeholder="Cerca: ricetta, esercizio spalle, libro…" aria-label="Cerca nei salvati">
   <div class="fila">
    <select id="social" aria-label="Social"><option value="">Tutti i social</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option></select>
+   <select id="tipo" aria-label="Tipo di contenuto"><option value="">Ogni tipo</option><option>esercizio</option><option>ricetta</option><option>prompt</option><option>libro o film</option><option>strumento o sito</option><option>regola o concetto</option></select>
    <select id="azione" aria-label="Azione richiesta"><option value="">Qualsiasi azione</option><option value="commentare">Da commentare</option><option value="link in bio">Link in bio</option></select>
   </div>
   <form id="aggiungi" class="fila">
@@ -85,6 +97,7 @@ summary{cursor:pointer;color:var(--petrolio);padding:6px 0}
  </aside>
 
  <main>
+  <details id="citati" hidden><summary>Citati più spesso</summary><div id="nomi" class="dati"></div></details>
   <ul id="lista"></ul>
   <p id="vuoto" hidden>Nessun salvato con questi filtri. Togli una parola dalla ricerca o scegli «Tutte».</p>
   <button id="altri" hidden>Mostra altri</button>
@@ -97,6 +110,7 @@ const $ = id => document.getElementById(id);
 const PASSO = 60, ATTESA = 'In attesa', PERSI = 'Non disponibili';
 let voci = [], scelta = '', sottoScelta = '', quante = PASSO;
 let token = localStorage.getItem('tokenSalvati');
+let raccolta = true;
 
 const gh = (percorso, opzioni = {}) => fetch(`https://api.github.com/repos/${REPO}/${percorso}`, {
   cache: 'no-store', ...opzioni,
@@ -109,7 +123,7 @@ async function carica() {
   try {
     const r = token ? await gh('contents/salvati.json') : await fetch('salvati.json');
     if (!r.ok) throw new Error(r.status);
-    voci = (await r.json()).map(v => ({ ...v, testo: [v.riassunto, v.didascalia, v.autore, v.categoria, v.sotto, v.parole, ...(v.raccolte || [])].join(' ').toLowerCase() }));
+    voci = (await r.json()).map(v => ({ ...v, testo: [v.riassunto, v.didascalia, v.autore, v.categoria, v.sotto, v.parole, v.cose?.titolo, ...(v.cose?.punti || []), ...(v.cose?.nomi || []), ...(v.raccolte || [])].join(' ').toLowerCase() }));
     disegna();
   } catch (e) {
     $('stato').textContent = token ? `Non leggo i dati (errore ${e.message}). Controlla il token.` : 'Collega i tuoi dati per vedere i salvati.';
@@ -119,7 +133,9 @@ async function carica() {
 
 function filtrate(conCategoria) {
   const parole = $('cerca').value.toLowerCase().split(/\s+/).filter(Boolean);
-  return voci.filter(v => (!$('social').value || v.piattaforma === $('social').value)
+  return voci.filter(v => (!raccolta || (v.cose && (v.cose.punti.length || v.cose.manca === 'commentare' || v.cose.manca === 'link in bio')))
+    && (!raccolta || !$('tipo').value || v.cose.tipo === $('tipo').value)
+    && (!$('social').value || v.piattaforma === $('social').value)
     && (!$('azione').value || v.azione === $('azione').value)
     && (!conCategoria || !scelta || (categoriaDi(v) === scelta && (!sottoScelta || v.sotto === sottoScelta)))
     && parole.every(p => v.testo.includes(p)));
@@ -163,24 +179,68 @@ function disegna() {
   }));
 
   const elenco = filtrate(true);
-  $('lista').replaceChildren(...elenco.slice(0, quante).map(v => {
-    const li = el('li'), a = el('a', v.riassunto || v.didascalia?.slice(0, 160) || v.url);
-    if (v.url.startsWith('https://')) a.href = v.url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    const dati = el('div', '', 'dati');
-    if (v.azione) dati.append(el('span', v.azione === 'commentare' ? 'Devi commentare per avere il contenuto' : 'Il contenuto è nel link in bio', 'avviso'));
-    for (const t of [v.sotto, v.piattaforma, v.autore, v.data, (v.raccolte || []).join(', ')]) if (t) dati.append(el('span', t));
-    li.append(a, dati);
-    return li;
-  }));
+  $('lista').replaceChildren(...elenco.slice(0, quante).map(raccolta ? schedaRaccolta : schedaSalvato));
+  nomiCitati(elenco);
   $('vuoto').hidden = elenco.length > 0 || !voci.length;
   $('altri').hidden = elenco.length <= quante;
 }
 
+function collegamento(v, testo, classe) {
+  const a = el('a', testo, classe);
+  if (v.url.startsWith('https://')) a.href = v.url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+
+function riga(v, extra) {
+  const dati = el('div', '', 'dati');
+  if (v.azione) dati.append(el('span', v.azione === 'commentare' ? 'Devi commentare per avere il contenuto' : 'Il contenuto è nel link in bio', 'avviso'));
+  for (const t of [...extra, v.piattaforma, v.autore, v.data]) if (t) dati.append(el('span', t));
+  return dati;
+}
+
+function schedaSalvato(v) {
+  const li = el('li');
+  li.append(collegamento(v, v.riassunto || v.didascalia?.slice(0, 160) || v.url), riga(v, [v.sotto, (v.raccolte || []).join(', ')]));
+  return li;
+}
+
+function schedaRaccolta(v) {
+  const li = el('li'), punti = el('ul', '', 'punti');
+  punti.append(...v.cose.punti.map(p => el('li', p)));
+  const fonte = { trascrizione: 'dalla trascrizione', video: 'dal video, da controllare' }[v.cose.da];
+  li.append(el('h2', v.cose.titolo || v.riassunto), punti, collegamento(v, 'Apri il post', 'apri'), riga(v, [v.cose.tipo, fonte]));
+  return li;
+}
+
+function nomiCitati(elenco) {
+  const conta = new Map();
+  if (raccolta && ['libro o film', 'strumento o sito'].includes($('tipo').value))
+    for (const v of elenco) for (const n of new Set(v.cose.nomi)) {
+      const k = n.toLowerCase(), voce = conta.get(k) || [n, 0];
+      conta.set(k, [voce[0], voce[1] + 1]);
+    }
+  const primi = [...conta.values()].sort((a, b) => b[1] - a[1]).slice(0, 40);
+  $('citati').hidden = !primi.length;
+  $('nomi').replaceChildren(...primi.map(([n, m]) => el('span', m > 1 ? `${n} (${m})` : n)));
+}
+
+function vista(nuova) {
+  raccolta = nuova;
+  scelta = sottoScelta = '';
+  quante = PASSO;
+  $('vistaRaccolta').setAttribute('aria-pressed', nuova);
+  $('vistaSalvati').setAttribute('aria-pressed', !nuova);
+  $('tipo').hidden = !nuova;
+  disegna();
+}
+$('vistaRaccolta').onclick = () => vista(true);
+$('vistaSalvati').onclick = () => vista(false);
+
 function avvisa(testo) { $('messaggio').textContent = testo; $('messaggio').hidden = false; }
 
-for (const id of ['cerca', 'social', 'azione']) $(id).addEventListener('input', () => { quante = PASSO; disegna(); });
+for (const id of ['cerca', 'social', 'tipo', 'azione']) $(id).addEventListener('input', () => { quante = PASSO; disegna(); });
 $('altri').onclick = () => { quante += PASSO; disegna(); };
 $('chiave').onsubmit = e => {
   e.preventDefault();

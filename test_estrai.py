@@ -26,3 +26,17 @@ assert inventati(v) == ["45"] and da_completare(v)
 registra(v, {"tipo": "nessuno", "titolo": "", "punti": ["x"], "nomi": [], "manca": "nel video"}, "didascalia")
 assert v["cose"]["punti"] == [] and not da_completare(v)
 print("ok raccolta")
+
+import elabora
+
+assert not elabora.con_accesso("https://www.instagram.com/p/A/")  # senza cookie tutto resta come prima
+elabora.COOKIE_IG = "x"
+assert elabora.con_accesso("https://www.instagram.com/p/A/") and not elabora.con_accesso("https://www.tiktok.com/@/video/1")
+v = nuovo("a", "instagram", "u", stato="da-guardare", tentativi=3, cose={"punti": [], "completata": True, "errore": "x"})
+elabora.riapri_instagram([v])
+assert v["tentativi"] == 0 and "completata" not in v["cose"]
+v["tentativi"] = 2
+elabora.riapri_instagram([v])
+assert v["tentativi"] == 2  # un solo giro in più
+elabora.COOKIE_IG = None
+print("ok accesso")

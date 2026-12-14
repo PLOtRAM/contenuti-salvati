@@ -91,8 +91,8 @@ def completa(voce, video_rimasti):
     else:
         video_rimasti[0] -= 1
         try:
-            contenuto = [{"type": "text", "text": "### post 0\n" + sorgente(voce) + "\nGuarda il video allegato."},
-                         {"type": "video_url", "video_url": {"url": elabora.url_video(voce)}}]
+            contenuto = [{"type": "text", "text": "### post 0\n" + sorgente(voce) + "\nGuarda il video o le foto allegate."},
+                         *elabora.allegati(voce)]
             registra(voce, elabora.openrouter(ISTRUZIONI, contenuto, SCHEMA)[0], "video")
         except Exception as e:  # foto, video sparito o privato: resta quello che dice la didascalia
             voce["cose"]["errore"] = str(e)[:150]
