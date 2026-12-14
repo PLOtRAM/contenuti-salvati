@@ -8,6 +8,7 @@ import base64
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -128,14 +129,42 @@ def esegui(comando, secondi=180):
     return r.stdout
 
 
-def parlato_da_sottotitoli(info):
-    for formati in (info.get("subtitles") or {}).values():
-        for f in formati:
-            if f.get("ext") in ("vtt", "srt") and f.get("url"):
-                with urllib.request.urlopen(f["url"], timeout=60) as r:
-                    righe = r.read().decode("utf-8", "replace").splitlines()
-                return " ".join(x.strip() for x in righe
-                                if x.strip() and "-->" not in x and not x.strip().isdigit() and x != "WEBVTT")
+def pulisci_vtt(testo):
+    righe = [x.strip() for x in testo.splitlines()]
+    righe = [x for x in righe if x and "-->" not in x and not x.isdigit()
+             and not x.startswith(("WEBVTT", "Kind:", "Language:", "NOTE"))]
+    righe = [re.sub(r"<[^>]+>", "", x) for x in righe]
+    # i sottotitoli automatici di YouTube ripetono ogni riga due volte
+    return " ".join(x for i, x in enumerate(righe) if not i or x != righe[i - 1])
+
+
+def parlato_tiktok(url):
+    """La trascrizione che TikTok mette nella pagina pubblica: yt-dlp da lì non la legge."""
+    from yt_dlp import YoutubeDL
+    with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+        ie = ydl.get_info_extractor("TikTok")
+        dati, _ = ie._extract_web_data_and_status(url, url.rstrip("/").split("/")[-1])
+        video = (dati or {}).get("video") or {}
+        tracce = [(t.get("Source") == "ASR", t.get("LanguageCodeName", ""), t.get("Url"))
+                  for t in video.get("subtitleInfos") or [] if t.get("Format") == "webvtt"]
+        if not tracce:
+            return ""
+        # prima la lingua parlata (riconoscimento automatico), poi le traduzioni
+        tracce.sort(key=lambda t: (not t[0], not t[1].startswith("ita"), not t[1].startswith("eng")))
+        with ydl.urlopen(tracce[0][2]) as r:
+            return pulisci_vtt(r.read().decode("utf-8", "replace"))
+
+
+def parlato_youtube(url):
+    info = json.loads(esegui(YTDLP + ["-J", url]))
+    automatici = info.get("automatic_captions") or {}
+    scelte = [info.get("subtitles") or {}, {k: v for k, v in automatici.items() if k.endswith("-orig")}, automatici]
+    for gruppo in scelte:
+        for lingua in sorted(gruppo, key=lambda x: (not x.startswith("it"), not x.startswith("en"))):
+            for f in gruppo[lingua]:
+                if f.get("ext") == "vtt" and f.get("url"):
+                    with urllib.request.urlopen(f["url"], timeout=60) as r:
+                        return pulisci_vtt(r.read().decode("utf-8", "replace"))
     return ""
 
 
@@ -152,7 +181,30 @@ def leggi_testo(voce):
     voce["didascalia"] = info.get("description") or voce.get("didascalia", "")
     voce["autore"] = info.get("uploader") or info.get("channel") or voce.get("autore", "")
     voce["titolo"] = info.get("title") if voce["piattaforma"] == "youtube" else ""
-    voce["parlato"] = parlato_da_sottotitoli(info)
+
+
+# Instagram mostra le sue trascrizioni solo a chi è collegato: li guarda Gemini
+TRASCRIZIONI = {"tiktok": parlato_tiktok, "youtube": parlato_youtube}
+
+
+def serve_trascrizione(v):
+    """Solo quando la didascalia non basta, e una volta sola."""
+    return (v["piattaforma"] in TRASCRIZIONI and "trascrizione" not in v and v.get("fonte") != "video"
+            and (v["stato"] == "da-guardare" or v.get("categoria") == "Non si capisce"))
+
+
+def trascrivi(voce, categorie):
+    try:
+        testo = TRASCRIZIONI[voce["piattaforma"]](voce["url"])
+        if testo:
+            voce["parlato"] = testo
+            classifica([voce], categorie)
+    except Exception as e:
+        voce["trascrizione"] = "errore: " + str(e)[:150]
+        return
+    voce["trascrizione"] = "presa" if testo else "assente"
+    if not testo and voce["stato"] == "ok":  # senza parlato resta solo il video
+        voce["stato"] = "da-guardare"
 
 
 def classifica(voci, categorie):
@@ -219,11 +271,11 @@ def risolvi(breve):
 
 def avanzamento(voci):
     """Cambia solo se il giro ha fatto qualcosa: ferma la catena quando non c'è più niente da fare."""
-    return [(v["stato"], v.get("tentativi", 0), "letto" in v, "categoria" in v) for v in voci]
+    return [(v["stato"], v.get("tentativi", 0), "letto" in v, "categoria" in v, "trascrizione" in v) for v in voci]
 
 
 def resta_lavoro(voci):
-    return any(da_fare(voci, "nuovo", 1) or da_fare(voci, "da-guardare", 1))
+    return any(da_fare(voci, "nuovo", 1) or da_fare(voci, "da-guardare", 1)) or any(map(serve_trascrizione, voci))
 
 
 def aggiungi_dalla_coda(voci):
@@ -250,7 +302,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("dati", type=Path)
     p.add_argument("--coda", action="store_true")
-    for nome in ("testo", "classifica", "video"):
+    for nome in ("testo", "classifica", "trascrivi", "video"):
         p.add_argument("--" + nome, type=int, default=0)
     a = p.parse_args()
 
@@ -270,9 +322,9 @@ def main():
         (a.dati / "da-chiudere.txt").write_text("".join(f"{n}\n" for n in chiudere))
         print("dalla coda:", len(chiudere))
 
-    if (a.classifica and not MODELLO.startswith("claude:") or a.video) and not os.environ.get("OPENROUTER_API_KEY"):
+    if (a.classifica and not MODELLO.startswith("claude:") or a.trascrivi or a.video) and not os.environ.get("OPENROUTER_API_KEY"):
         print("manca OPENROUTER_API_KEY: leggo il testo ma non categorizzo")
-        a.classifica = a.video = 0
+        a.classifica = a.trascrivi = a.video = 0
 
     prima = avanzamento(voci)
     errori_di_fila = 0
@@ -309,6 +361,14 @@ def main():
         for n, _ in enumerate(gruppo.map(uno, range(0, len(pronte), lotto)), 1):
             salva()
             print(f"lotti {n}", flush=True)
+
+    for n, v in enumerate([v for v in voci if serve_trascrizione(v)][:a.trascrivi], 1):
+        trascrivi(v, categorie)
+        if n % 25 == 0:
+            salva()
+            print(f"trascrizioni {n}", flush=True)
+        time.sleep(1)
+    salva()
 
     for v in da_fare(voci, "da-guardare", a.video):
         try:

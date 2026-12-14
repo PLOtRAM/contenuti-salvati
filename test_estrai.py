@@ -10,4 +10,10 @@ assert riconosci("nessun link") is None
 assert ripara("perchÃ©") == "perché"
 vecchia = nuovo("a", "tiktok", "u", "2026-01-01", stato="ok")
 assert unisci([vecchia], {"a": nuovo("a", "tiktok", "u", "2026-01-01")})[0]["stato"] == "ok"
+from elabora import pulisci_vtt, serve_trascrizione
+
+assert pulisci_vtt("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nciao <c>mondo</c>\n\n2\n00:00:01.000 --> 00:00:02.000\nciao mondo\ne basta") == "ciao mondo e basta"
+assert serve_trascrizione(nuovo("a", "tiktok", "u", stato="da-guardare"))
+assert not serve_trascrizione(nuovo("a", "instagram", "u", stato="da-guardare"))
+assert not serve_trascrizione(nuovo("a", "tiktok", "u", stato="ok", categoria="Libri"))
 print("ok")
